@@ -4,7 +4,7 @@ metadata:
   name: hello
   namespace: hello
 spec:
-  replicas: 1
+  replicas: 2
   selector:
     matchLabels:
       app.kubernetes.io/name: hello
@@ -13,6 +13,13 @@ spec:
       labels:
         app.kubernetes.io/name: hello
     spec:
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: hello
       containers:
         - name: hello
           image: ghcr.io/oojhome/hello-public@sha256:9318f7d584c81a6b219fbca2e5c072aff32097b48bf14db6e149dc66140034b0
