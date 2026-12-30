@@ -2,19 +2,14 @@
 
 Kubernetes desired-state manifests for the `oojhome` homelab k3s cluster, reconciled by Flux CD.
 
-- `clusters/homelab/flux-system/` — pinned Flux install (`gotk-components.yaml`, generated with `flux install --export --version=v2.10.2`) and sync objects.
-- `clusters/homelab/apps/` — application manifests (currently `hello`).
+- `clusters/homelab/flux-system/` — pinned Flux install (`gotk-components.yaml`, generated with `flux install --export --version=v2.10.2`) and sync objects. Applied by the `gitops` host bootstrap service from the flake-locked `k8s` input; Flux does not manage this directory.
+- `clusters/homelab/apps/` — application manifests (currently `hello`), reconciled by Flux.
 - Kubernetes secrets will be SOPS/age encrypted and consumed by Flux; plaintext secrets never belong here.
 
-## Bootstrap
+## Flux bootstrap and upgrades
 
-Once the k3s cluster is running, apply the Flux components and sync once from a machine with kubeconfig:
+`oojhome/gitops` pins this repository as a non-flake flake input. The `kube-1` guest waits for the local k3s API, applies `gotk-components.yaml` with server-side apply, waits for the Flux CRDs, then applies `gotk-sync.yaml`. Flux only reconciles `clusters/homelab/apps`; the host bootstrap owns `flux-system` and re-applies it on boot, so partial installs heal and there is only one owner.
 
-```sh
-kubectl apply --server-side -f clusters/homelab/flux-system/gotk-components.yaml
-kubectl apply -f clusters/homelab/flux-system/gotk-sync.yaml
-```
-
-Flux then watches this public repo over HTTPS and reconciles `clusters/homelab` on `main`.
+To upgrade Flux, regenerate `gotk-components.yaml` in this repo, merge it, then bump the `k8s` input in `gitops` (`nix flake update k8s`) and switch the host. Editing app manifests only requires merging to `main`; Flux picks them up within a minute.
 
 Node definitions, k3s configuration, and microVM infrastructure live in [`oojhome/gitops`](https://github.com/oojhome/gitops).
