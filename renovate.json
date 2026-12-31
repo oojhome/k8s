@@ -6,7 +6,7 @@
       "customType": "regex",
       "managerFilePatterns": ["/^clusters\\/.*\\.ya?ml$/"],
       "matchStrings": [
-        "image: (?<depName>ghcr\\.io/oojhome/[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]+)"
+        "image: (?<depName>ghcr\\.io/oojhome/[^:@\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]+)"
       ],
       "datasourceTemplate": "docker",
       "versioningTemplate": "docker"
