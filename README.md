@@ -12,4 +12,8 @@ Kubernetes desired-state manifests for the `oojhome` homelab k3s cluster, reconc
 
 To upgrade Flux, regenerate `gotk-components.yaml` in this repo, merge it, then bump the `k8s` input in `gitops` (`nix flake update k8s`) and switch the host. Editing app manifests only requires merging to `main`; Flux picks them up within a minute.
 
-Node definitions, k3s configuration, and microVM infrastructure live in [`oojhome/gitops`](https://github.com/oojhome/gitops).
+Node definitions, k3s configuration, and VM infrastructure live in [`oojhome/gitops`](https://github.com/oojhome/gitops).
+
+## Image updates
+
+`renovate.json` watches digest-pinned `ghcr.io/oojhome/*` images in `clusters/`. Install the Renovate GitHub App on this repository to enable automatic digest PRs; CI validates every PR.
