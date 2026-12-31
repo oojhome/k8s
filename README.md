@@ -4,7 +4,7 @@ Kubernetes desired-state manifests for the `oojhome` homelab k3s cluster, reconc
 
 - `clusters/homelab/flux-system/` — pinned Flux install (`gotk-components.yaml`, generated with `flux install --export --version=v2.10.2`) and sync objects. Applied by the `gitops` host bootstrap service from the flake-locked `k8s` input; Flux does not manage this directory.
 - `clusters/homelab/apps/` — application manifests (currently `hello`), reconciled by Flux.
-- Kubernetes secrets will be SOPS/age encrypted and consumed by Flux; plaintext secrets never belong here.
+- Kubernetes secrets are SOPS/age encrypted and decrypted by Flux using the `flux-system/sops-age` Secret; plaintext secrets never belong here.
 
 ## Flux bootstrap and upgrades
 
@@ -17,3 +17,13 @@ Node definitions, k3s configuration, and VM infrastructure live in [`oojhome/git
 ## Image updates
 
 `renovate.json` watches digest-pinned `ghcr.io/oojhome/*` images in `clusters/`. Install the Renovate GitHub App on this repository to enable automatic digest PRs; CI validates every PR.
+
+## Secrets
+
+Create secrets as plain YAML files ending in `secret.yaml` and encrypt them in place:
+
+```sh
+nix develop --command sops --encrypt --in-place clusters/homelab/apps/<app>/secret.yaml
+```
+
+`.sops.yaml` targets the cluster age recipient. The matching private key lives in `gitops`'s `secrets/homelab.yaml` (`flux_sops_age_key`) and is applied by `kube-1`'s bootstrap service as `flux-system/sops-age`.
