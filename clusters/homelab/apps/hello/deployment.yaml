@@ -34,6 +34,9 @@ spec:
             httpGet:
               path: /
               port: http
+          envFrom:
+            - secretRef:
+                name: hello-config
           resources:
             requests:
               cpu: 10m
