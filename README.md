@@ -2,8 +2,8 @@
 
 Kubernetes desired-state manifests for the `oojhome` homelab k3s cluster, reconciled by Flux CD.
 
-- `clusters/homelab/flux-system/` — pinned Flux install (`gotk-components.yaml`, generated with `flux install --export --version=v2.10.2`) and sync objects. Applied by the `gitops` host bootstrap service from the flake-locked `k8s` input; Flux does not manage this directory.
-- `clusters/homelab/apps/` — application manifests (currently `hello`), reconciled by Flux.
+- `clusters/homelab/flux-system/`: pinned Flux install (`gotk-components.yaml`, generated with `flux install --export --version=v2.10.2`) and sync objects. Applied by the `gitops` host bootstrap service from the flake-locked `k8s` input; Flux does not manage this directory.
+- `clusters/homelab/apps/`: application manifests (currently `hello`), reconciled by Flux.
 - Kubernetes secrets are SOPS/age encrypted and decrypted by Flux using the `flux-system/sops-age` Secret; plaintext secrets never belong here.
 
 ## Flux bootstrap and upgrades
