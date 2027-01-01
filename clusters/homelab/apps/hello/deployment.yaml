@@ -22,7 +22,7 @@ spec:
               app.kubernetes.io/name: hello
       containers:
         - name: hello
-          image: ghcr.io/oojhome/hello-public:latest@sha256:9318f7d584c81a6b219fbca2e5c072aff32097b48bf14db6e149dc66140034b0
+          image: ghcr.io/oojhome/hello-public:latest@sha256:2acde9c9eb118b01c295e31c8b65f169e313c3adf30f3c9f6686d60ec21db2ab
           ports:
             - name: http
               containerPort: 8080
