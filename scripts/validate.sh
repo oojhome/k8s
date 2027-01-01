@@ -2,6 +2,7 @@
 set -euo pipefail
 
 default_source_root='@SOURCE_ROOT@'
+default_schema_location='@KUBECONFORM_SCHEMA_LOCATION@'
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 
 if (($# > 1)); then
@@ -13,14 +14,14 @@ if (($# == 1)); then
   cd "$1"
 elif [[ -n "${VALIDATE_ROOT:-}" ]]; then
   cd "$VALIDATE_ROOT"
-elif [[ -d clusters/homelab/apps && -f renovate.json ]]; then
+elif [[ -f flake.nix && -f .sops.yaml && -f renovate.json && -d clusters/homelab/apps ]]; then
   :
-elif [[ -f "$script_dir/../flake.nix" ]]; then
+elif [[ -f "$script_dir/../flake.nix" && -f "$script_dir/../.sops.yaml" ]]; then
   cd "$script_dir/.."
-elif [[ -d "$default_source_root" ]]; then
+elif [[ -f "$default_source_root/flake.nix" ]]; then
   cd "$default_source_root"
 else
-  echo "cannot locate repository root" >&2
+  echo "cannot locate repository root; run from the repo root or pass a repo root argument" >&2
   exit 1
 fi
 
@@ -33,7 +34,10 @@ kustomization_files=(
   clusters/homelab/apps/**/kustomization.yml
 )
 cluster_scoped_kinds='["Namespace","CustomResourceDefinition","ClusterRole","ClusterRoleBinding","StorageClass","PersistentVolume","IngressClass","PriorityClass"]'
+schema_filter='select(.kind != "Bucket" and .kind != "CustomResourceDefinition" and .kind != "ExternalArtifact" and .kind != "GitRepository" and .kind != "HelmChart" and .kind != "HelmRepository" and .kind != "Kustomization" and .kind != "OCIRepository")'
 failed=0
+declare -A app_dirs=()
+declare -A namespace_names=()
 
 if ((${#app_files[@]} == 0)); then
   echo "no application manifests found under clusters/homelab/apps" >&2
@@ -62,16 +66,28 @@ def nonempty_string:
   if type == "string" then length > 0 else false end;
 def matches($re):
   if type == "string" then test($re) else false end;
-def contains_text($s):
-  if type == "string" then contains($s) else false end;
 def envelope:
   matches("^ENC\\[AES256_GCM,data:[A-Za-z0-9+/=]*,iv:[A-Za-z0-9+/=]+,tag:[A-Za-z0-9+/=]+,type:str\\]$");
 def age_recipient:
-  matches("^age1[0-9a-z]+$");
-def age_enc:
-  nonempty_string and
-  contains_text("-----BEGIN AGE ENCRYPTED FILE-----") and
-  contains_text("-----END AGE ENCRYPTED FILE-----");
+  matches("^age1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}$");
+def age_enc_ok:
+  if type != "string" then false
+  else
+    (split("\n") | map(sub("\r$"; "")) | map(select(length > 0))) as $lines |
+    ($lines | length) >= 3 and
+    $lines[0] == "-----BEGIN AGE ENCRYPTED FILE-----" and
+    $lines[-1] == "-----END AGE ENCRYPTED FILE-----" and
+    (($lines[1:-1] | length) > 0) and
+    all($lines[1:-1][]; test("^[A-Za-z0-9+/=]+={0,2}$")) and
+    (($lines[1:-1] | join("")) as $b64 |
+      (($b64 | length) % 4 == 0) and
+      ((try ($b64 | @base64d) catch "") as $decoded |
+        ($decoded | startswith("age-encryption.org/v1\n")) and
+        ($decoded | test("\n-> X25519 [A-Za-z0-9+/=]+\n")) and
+        ($decoded | contains("\n--- "))
+      )
+    )
+  end;
 def version_string:
   matches("^[0-9]+\\.[0-9]+\\.[0-9]+([-+][A-Za-z0-9.-]+)?$");
 def timestamp_string:
@@ -80,7 +96,7 @@ def valid_age:
   if type == "array" then
     if length > 0 then
       all(.[]; if type == "object" then
-        (.recipient | age_recipient) and (.enc | age_enc)
+        (.recipient | age_recipient) and (.enc | age_enc_ok)
       else false end)
     else false end
   else false end;
@@ -104,10 +120,16 @@ def sops_has_valid_metadata:
   end;
 def has_sops:
   if type == "object" then has("sops") else false end;
-def has_namespace:
+def explicit_namespace:
   if (.metadata | type) == "object" then
-    (.metadata.namespace | nonempty_string)
-  else false end;
+    if (.metadata.namespace | type) == "string" then .metadata.namespace else "" end
+  else "" end;
+def has_expected_namespace($expected):
+  ($expected | nonempty_string) and (explicit_namespace == $expected);
+def metadata_name:
+  if (.metadata | type) == "object" then
+    if (.metadata.name | type) == "string" then .metadata.name else "" end
+  else "" end;
 def doc_kind($d):
   if ($d.kind | type) == "string" then $d.kind else "unknown" end;
 def doc_name($d):
@@ -144,8 +166,14 @@ else
   (
     if ($scope == "apps") and ($d.kind | type) == "string" and
        (($cluster_kinds | index($d.kind)) == null) and
-       ($d | has_namespace | not) then
-      "\(doc_label($file; $d; $i)): namespaced resource requires explicit metadata.namespace"
+       (($d | has_expected_namespace($app_ns)) | not) then
+      "\(doc_label($file; $d; $i)): namespaced resource requires metadata.namespace == \"\($app_ns)\""
+    else empty end
+  ),
+  (
+    if ($scope == "apps") and $d.kind == "Namespace" and
+       (($d | metadata_name) != $app_ns) then
+      "\(doc_label($file; $d; $i)): Namespace metadata.name must match app directory \"\($app_ns)\""
     else empty end
   )
 end
@@ -159,8 +187,16 @@ for file in "${cluster_files[@]}"; do
   fi
 
   scope="cluster"
+  app_name=""
   if [[ "$file" == clusters/homelab/apps/* ]]; then
     scope="apps"
+    rel="${file#clusters/homelab/apps/}"
+    if [[ "$rel" != */* ]]; then
+      echo "application manifests must live in an app directory: $file" >&2
+      failed=1
+      continue
+    fi
+    app_name="${rel%%/*}"
   fi
 
   if ! yq eval-all -o=json '[.]' "$file" > "$docs_json"; then
@@ -172,6 +208,7 @@ for file in "${cluster_files[@]}"; do
   if ! doc_errors=$(jq -r \
     --arg file "$file" \
     --arg scope "$scope" \
+    --arg app_ns "$app_name" \
     --argjson cluster_kinds "$cluster_scoped_kinds" \
     "$jq_checks" "$docs_json"); then
     echo "failed to inspect documents: $file" >&2
@@ -181,19 +218,55 @@ for file in "${cluster_files[@]}"; do
     failed=1
   fi
 
+  if ! age_recipients=$(jq -r \
+    '.[] | select(type == "object" and (.sops | type) == "object" and (.sops.age | type) == "array") | .sops.age[] | select(type == "object") | .recipient // empty' \
+    "$docs_json"); then
+    echo "failed to inspect SOPS age recipients: $file" >&2
+    failed=1
+  else
+    while IFS= read -r recipient; do
+      if [[ -z "$recipient" ]]; then
+        continue
+      fi
+      if ! age -r "$recipient" -o /dev/null < /dev/null 2>/dev/null; then
+        echo "$file: invalid SOPS age recipient: $recipient" >&2
+        failed=1
+      fi
+    done <<< "$age_recipients"
+  fi
+
+  if [[ "$scope" == "apps" ]]; then
+    app_dirs["$app_name"]=1
+    while IFS= read -r namespace_name; do
+      if [[ -n "$namespace_name" ]]; then
+        namespace_names["$namespace_name"]=1
+      fi
+    done < <(jq -r \
+      '.[] | select(type == "object" and .kind == "Namespace" and (.metadata | type) == "object") | .metadata.name // empty' \
+      "$docs_json")
+  fi
+
   printf -- '---\n' >> "$schema_docs"
-  if ! yq eval-all 'del(.sops)' "$file" >> "$schema_docs"; then
+  if ! yq eval-all "del(.sops) | ${schema_filter}" "$file" >> "$schema_docs"; then
     echo "failed to strip sops metadata: $file" >&2
     failed=1
   fi
 done
 
-# Keep -ignore-missing-schemas intentionally: all built-in Kubernetes resources
-# are schema-validated strictly, while only kinds missing from the upstream
-# schema store (Flux CRs and CRD definitions) are skipped.
-kubeconform_args=(-strict -summary -ignore-missing-schemas)
-if [[ -n "${KUBECONFORM_SCHEMA_LOCATION:-}" ]]; then
-  kubeconform_args+=(-schema-location "$KUBECONFORM_SCHEMA_LOCATION")
+for app in "${!app_dirs[@]}"; do
+  if [[ -z "${namespace_names[$app]:-}" ]]; then
+    echo "missing Namespace manifest for app directory: clusters/homelab/apps/$app" >&2
+    failed=1
+  fi
+done
+
+# Schema validation is strict. Only the explicitly filtered kinds above (CRD
+# definitions and Flux custom resources without upstream JSON schemas) are
+# omitted; unknown kinds and typos fail instead of being silently skipped.
+kubeconform_args=(-strict -summary)
+schema_location="${KUBECONFORM_SCHEMA_LOCATION:-$default_schema_location}"
+if [[ -n "$schema_location" && "$schema_location" != *'@'* ]]; then
+  kubeconform_args+=(-schema-location "$schema_location")
 fi
 if ! kubeconform "${kubeconform_args[@]}" "$schema_docs"; then
   failed=1
