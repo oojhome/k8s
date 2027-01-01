@@ -2,7 +2,7 @@
 
 Kubernetes desired-state manifests for the `oojhome` homelab k3s cluster, reconciled by Flux CD.
 
-- `clusters/homelab/flux-system/`: pinned Flux install (`gotk-components.yaml`, generated with `flux install --export --version=v2.10.2`) and sync objects. Applied by the `gitops` host bootstrap service from the flake-locked `k8s` input; Flux does not manage this directory.
+- `clusters/homelab/flux-system/`: pinned Flux install (`gotk-components.yaml`, generated with `flux install --export --version=v2.10.2 --components=source-controller,kustomize-controller`) and sync objects. Applied by the `gitops` host bootstrap service from the flake-locked `k8s` input; Flux does not manage this directory. Only the source and kustomize controllers are installed; Helm and notification controllers are unused and intentionally omitted.
 - `clusters/homelab/apps/`: plain Kubernetes manifests (currently `hello`), reconciled by Flux. The Flux Kustomization reconciles `./clusters/homelab/apps` recursively, so Flux never touches `flux-system/`.
 - Kubernetes secrets are SOPS/age encrypted and decrypted by Flux using the `flux-system/sops-age` Secret; plaintext secrets never belong here.
 
@@ -19,6 +19,10 @@ Run `nix run .#validate` (or `nix flake check`) before opening a PR. Validation 
 `oojhome/gitops` pins this repository as a non-flake flake input. The `kube-1` guest waits for the local k3s API, applies `gotk-components.yaml` with server-side apply, waits for the Flux CRDs, then applies `gotk-sync.yaml`. Flux only reconciles `clusters/homelab/apps`; the host bootstrap owns `flux-system` and re-applies it on boot, so partial installs heal and there is only one owner.
 
 To upgrade Flux, regenerate `gotk-components.yaml` in this repo, merge it, then bump the `k8s` input in `gitops` (`nix flake update k8s`). `comin` on `kube-1` applies the updated bootstrap service automatically; no manual host switch is needed. Editing app manifests only requires merging to `main`; Flux picks them up within a minute.
+
+```sh
+nix develop --command flux install --export --version=v2.10.2 --components=source-controller,kustomize-controller > clusters/homelab/flux-system/gotk-components.yaml
+```
 
 Node definitions, k3s configuration, and VM infrastructure live in [`oojhome/gitops`](https://github.com/oojhome/gitops).
 
