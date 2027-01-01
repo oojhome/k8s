@@ -18,9 +18,8 @@ jobs:
 
       - name: Install Nix
         uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
-        with:
-          extra_nix_config: |
-            experimental-features = nix-command flakes
 
-      - name: Validate manifests
-        run: nix develop --command scripts/validate.sh
+      - name: Validate
+        run: |
+          nix flake check
+          nix run .#validate
