@@ -8,15 +8,37 @@
     let
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
+      validate = pkgs.writeShellApplication {
+        name = "validate";
+        runtimeInputs = with pkgs; [
+          coreutils
+          jq
+          kubeconform
+          yq-go
+        ];
+        text = builtins.readFile ./scripts/validate.sh;
+      };
     in
     {
+      packages.${system} = {
+        inherit validate;
+        default = validate;
+      };
+
+      apps.${system}.validate = {
+        type = "app";
+        program = "${validate}/bin/validate";
+        meta.description = "Validate Kubernetes manifests";
+      };
+
+      checks.${system}.validate = validate;
+
       devShells.${system}.default = pkgs.mkShell {
         packages = with pkgs; [
-          age
           fluxcd
           jq
           kubeconform
-          kustomize
+          kubectl
           shellcheck
           sops
           yq-go
