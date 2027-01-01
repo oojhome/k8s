@@ -2,4 +2,5 @@ keys:
   - &flux age1wst62l0wrtpggsjx0z52ux7rvz9kxycvsxa8dxvkrj8f0j7fhups8hjm6m
 creation_rules:
   - path_regex: clusters/.*secret\.yaml$
+    encrypted_regex: ^(data|stringData)$
     age: *flux
